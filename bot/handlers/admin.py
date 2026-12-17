@@ -5,7 +5,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import BaseFilter, Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, LinkPreviewOptions, Message
 
 from ..config import Config
 from ..db import Database
@@ -103,9 +103,10 @@ async def edit_tpl(m: Message, state: FSMContext, db: Database):
         return await m.answer(f"⚠️ {_esc(err)}\nИсправьте и отправьте снова или нажмите «Отмена».",
                               reply_markup=simple_kb(("⬅️ Отмена", "adm:main")))
     # пробная отправка через Telegram — ловит то, что не видно локальной проверкой
+    preview = LinkPreviewOptions(url=SAMPLE_LINK, prefer_large_media=True, show_above_text=False)
     try:
         probe = await m.answer(render(text, user_ctx(m.from_user, SAMPLE_LINK, 250)),
-                               disable_web_page_preview=True)
+                               link_preview_options=preview)
         await probe.delete()
     except TelegramAPIError as e:
         return await m.answer(f"⚠️ Telegram не принял разметку: {_esc(str(e))}")
@@ -139,21 +140,22 @@ async def not_text(m: Message):
 # ---------- предпросмотр ----------
 async def _send_preview(m: Message, db: Database, cfg: Config, which: set):
     ctx = user_ctx(m.chat if False else m.from_user, SAMPLE_LINK, 250)
+    preview = LinkPreviewOptions(url=SAMPLE_LINK, prefer_large_media=True, show_above_text=False)
     if "tpl_main" in which:
         await m.answer("<i>Основное сообщение:</i>")
         await m.answer(
             render(await get_text(db, "tpl_main"), ctx),
             reply_markup=offer_kb("x", await get_text(db, "btn_decline"),
                                   await get_text(db, "btn_accept"), cfg.button_styles, preview=True),
-            disable_web_page_preview=True)
+            link_preview_options=preview)
     if "tpl_declined" in which:
         await m.answer("<i>После отклонения:</i>")
-        await m.answer(render(await get_text(db, "tpl_declined"), ctx), disable_web_page_preview=True)
+        await m.answer(render(await get_text(db, "tpl_declined"), ctx), link_preview_options=preview)
     if "tpl_accepted" in which:
         await m.answer("<i>После принятия:</i>")
         await m.answer(render(await get_text(db, "tpl_accepted"), ctx),
                        reply_markup=transfer_kb(await get_text(db, "btn_transfer"), SAMPLE_LINK),
-                       disable_web_page_preview=True)
+                       link_preview_options=preview)
 
 
 @router.callback_query(F.data == "adm:preview")

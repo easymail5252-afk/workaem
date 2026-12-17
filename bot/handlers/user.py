@@ -4,7 +4,7 @@ from html import escape
 from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, LinkPreviewOptions, Message
 
 from ..config import Config
 from ..db import Database
@@ -67,8 +67,9 @@ async def fof(m: Message, command: CommandObject, db: Database, cfg: Config):
     oid = await db.create_offer(m.from_user.id, m.chat.id, link, amount)
     text = render(await get_text(db, "tpl_main"), user_ctx(m.from_user, link, amount))
     kb = offer_kb(oid, await get_text(db, "btn_decline"), await get_text(db, "btn_accept"), cfg.button_styles)
+    preview = LinkPreviewOptions(url=link, prefer_large_media=True, show_above_text=False)
     try:
-        sent = await m.answer(text, reply_markup=kb, disable_web_page_preview=True)
+        sent = await m.answer(text, reply_markup=kb, link_preview_options=preview)
     except TelegramBadRequest as e:
         log.error("fof send failed: %s", e)
         if cfg.button_styles and "style" in str(e).lower():
@@ -94,9 +95,10 @@ async def _load(cb: CallbackQuery, db: Database, oid: str):
     return offer
 
 
-async def _edit(msg: Message, text: str, kb):
+async def _edit(msg: Message, text: str, kb, link: str | None = None):
+    preview = LinkPreviewOptions(url=link, prefer_large_media=True, show_above_text=False) if link else None
     try:
-        await msg.edit_text(text, reply_markup=kb, disable_web_page_preview=True)
+        await msg.edit_text(text, reply_markup=kb, link_preview_options=preview)
     except TelegramBadRequest as e:
         if "not modified" not in str(e).lower():
             raise
@@ -112,7 +114,7 @@ async def decline(cb: CallbackQuery, db: Database):
         return await cb.answer("Предложение уже обработано", show_alert=True)
     text = render(await get_text(db, "tpl_declined"), user_ctx(cb.from_user, offer["gift_link"], offer["amount"]))
     try:
-        await _edit(cb.message, text, None)  # кнопки удалены
+        await _edit(cb.message, text, None, offer["gift_link"])  # кнопки удалены
     except TelegramAPIError as e:
         log.error("decline edit failed: %s", e)
     await cb.answer()
@@ -129,7 +131,7 @@ async def accept(cb: CallbackQuery, db: Database):
     text = render(await get_text(db, "tpl_accepted"), user_ctx(cb.from_user, offer["gift_link"], offer["amount"]))
     kb = transfer_kb(await get_text(db, "btn_transfer"), offer["gift_link"])
     try:
-        await _edit(cb.message, text, kb)
+        await _edit(cb.message, text, kb, offer["gift_link"])
     except TelegramAPIError as e:
         log.error("accept edit failed: %s", e)
     await cb.answer()

@@ -1,3 +1,5 @@
+import asyncio
+import logging
 import time
 import uuid
 
@@ -10,7 +12,17 @@ class Database:
         self.pool: asyncpg.Pool | None = None
 
     async def init(self):
-        self.pool = await asyncpg.create_pool(self.dsn, min_size=1, max_size=5)
+        last = None
+        for attempt in range(1, 13):
+            try:
+                self.pool = await asyncpg.create_pool(self.dsn, min_size=1, max_size=5)
+                break
+            except (OSError, asyncpg.PostgresError) as e:
+                last = e
+                logging.getLogger(__name__).warning("DB connect attempt %s/12 failed: %s", attempt, e)
+                await asyncio.sleep(5)
+        else:
+            raise last
         async with self.pool.acquire() as c:
             await c.execute(
                 """
